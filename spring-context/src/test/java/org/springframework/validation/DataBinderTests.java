@@ -739,6 +739,117 @@ class DataBinderTests {
 	}
 
 	@Test
+	void bindingWithMixedCaseDisallowedFields() throws BindException {
+		TestBean rod = new TestBean();
+		DataBinder binder = new DataBinder(rod);
+		binder.setDisallowedFields("aGe", "*OUChy", "SPOUSE.*");
+		MutablePropertyValues pvs = new MutablePropertyValues();
+		pvs.add("name", "Rod");
+		pvs.add("AGE", "32");
+		pvs.add("touchy", "Rod");
+		pvs.add("spouse.name", "Kerry");
+
+		binder.bind(pvs);
+		binder.close();
+
+		assertThat(rod.getName()).as("changed name correctly").isEqualTo("Rod");
+		assertThat(rod.getAge()).as("did not change age").isZero();
+		assertThat(rod.getTouchy()).as("did not change touchy").isNull();
+		assertThat(rod.getSpouse()).as("did not create spouse").isNull();
+		assertThat(binder.getBindingResult().getSuppressedFields())
+				.containsExactlyInAnyOrder("AGE", "touchy", "spouse.name");
+	}
+
+	@Test
+	void isAllowedMatchesDisallowedPatternsIgnoringCase() {
+		DataBinder binder = new DataBinder(new TestBean());
+		binder.setDisallowedFields("age", "*Colour", "some*Map[*]", "SPOUSE.*");
+
+		// direct equality
+		assertThat(binder.isAllowed("age")).isFalse();
+		assertThat(binder.isAllowed("AGE")).isFalse();
+		assertThat(binder.isAllowed("Age")).isFalse();
+		// "*xxx"
+		assertThat(binder.isAllowed("favouriteColour")).isFalse();
+		assertThat(binder.isAllowed("FAVOURITECOLOUR")).isFalse();
+		// "xxx*yyy*"
+		assertThat(binder.isAllowed("someMap[key]")).isFalse();
+		assertThat(binder.isAllowed("SOMEMAP[KEY]")).isFalse();
+		// "xxx*"
+		assertThat(binder.isAllowed("spouse.name")).isFalse();
+		assertThat(binder.isAllowed("Spouse.Name")).isFalse();
+		// not matching
+		assertThat(binder.isAllowed("name")).isTrue();
+		assertThat(binder.isAllowed("ages")).isTrue();
+		assertThat(binder.isAllowed("touchy")).isTrue();
+	}
+
+	@Test
+	void setDisallowedFieldsStoresCanonicalPatternsWithoutLowercasing() {
+		DataBinder binder = new DataBinder(new TestBean());
+		binder.setDisallowedFields("Age", "SomeMap['KEY3']", "SPOUSE.*");
+
+		assertThat(binder.getDisallowedFields()).containsExactly("Age", "SomeMap[KEY3]", "SPOUSE.*");
+	}
+
+	@Test
+	void disallowedFieldMatchingIsLocaleIndependent() {
+		Locale original = Locale.getDefault();
+		try {
+			Locale.setDefault(new Locale("tr"));
+			DataBinder binder = new DataBinder(new TestBean());
+			binder.setDisallowedFields("jedi", "someIntArray", "SPOUSE.*");
+
+			assertThat(binder.isAllowed("JEDI")).isFalse();
+			assertThat(binder.isAllowed("Jedi")).isFalse();
+			assertThat(binder.isAllowed("SOMEINTARRAY")).isFalse();
+			assertThat(binder.isAllowed("spouse.name")).isFalse();
+		}
+		finally {
+			Locale.setDefault(original);
+		}
+	}
+
+	@Test
+	void bindingWithDisallowedFieldUsingDotlessLowercaseI() throws BindException {
+		Book book = new Book();
+		DataBinder binder = new DataBinder(book);
+		binder.setDisallowedFields("isbn");
+		MutablePropertyValues pvs = new MutablePropertyValues();
+		// U+0131 (LATIN SMALL LETTER DOTLESS I) capitalizes to "I", so this
+		// parameter name resolves to the "ISBN" bean property.
+		pvs.add("\u0131SBN", "1234");
+
+		binder.bind(pvs);
+		binder.close();
+
+		assertThat(book.getISBN()).as("did not change ISBN").isNull();
+		assertThat(binder.getBindingResult().getSuppressedFields()).containsExactly("\u0131SBN");
+
+		binder = new DataBinder(new Book());
+		binder.setDisallowedFields("is*");
+		assertThat(binder.isAllowed("\u0131SBN")).isFalse();
+		assertThat(binder.isAllowed("\u0131sbn")).isFalse();
+	}
+
+	@Test
+	void bindingWithDisallowedFieldUsingDottedCapitalI() throws BindException {
+		OptionalHolder bean = new OptionalHolder();
+		DataBinder binder = new DataBinder(bean);
+		binder.setDisallowedFields("id");
+		MutablePropertyValues pvs = new MutablePropertyValues();
+		// U+0130 (LATIN CAPITAL LETTER I WITH DOT ABOVE) uncapitalizes to "i",
+		// so this parameter name resolves to the "id" bean property.
+		pvs.add("\u0130d", "1");
+
+		binder.bind(pvs);
+		binder.close();
+
+		assertThat(bean.getId()).as("did not change id").isNull();
+		assertThat(binder.getBindingResult().getSuppressedFields()).containsExactly("\u0130d");
+	}
+
+	@Test
 	void bindingWithAllowedFieldsUsingAsterisks() throws BindException {
 		TestBean rod = new TestBean();
 		DataBinder binder = new DataBinder(rod, "person");
